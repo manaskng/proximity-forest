@@ -1,4 +1,10 @@
-# Proximity Forest: Time Series Classification Benchmark
+# Proximity Forest: ECG Arrhythmia Detection
+
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://manaskng-proximity-forest.streamlit.app)
+&nbsp;
+[![Research Paper](https://img.shields.io/badge/Paper-Data%20Mining%20%26%20Knowledge%20Discovery%202019-blue)](https://doi.org/10.1007/s10618-019-00621-1)
+&nbsp;
+[![UCR Archive](https://img.shields.io/badge/Dataset-UCR%20Time%20Series%20Archive-green)](https://timeseriesclassification.com)
 
 This repository presents an applied benchmark evaluation of the **Proximity Forest** algorithm (Lucas et al., 2019) across diverse domains from the **UCR Time Series Classification Archive**. The study compares Proximity Forest against three baseline classifiers to evaluate its effectiveness and scalability in a reproducible Python pipeline.
 
@@ -22,6 +28,8 @@ This project demonstrates the full data science lifecycle:
 
 ```text
 Proximity_tree_Model/
+├── app/
+│   └── streamlit_app.py                      # Interactive Streamlit dashboard
 ├── data/
 │   └── UCR Archive 2018.zip                  # Standard benchmark dataset (not tracked by Git)
 ├── src/
@@ -34,6 +42,8 @@ Proximity_tree_Model/
 │   ├── training_time_comparison.png          # Training time comparison
 │   ├── eda/                                  # EDA waveform and class distribution plots
 │   └── confusion_matrices/                   # Per-dataset, per-classifier confusion matrices
+├── .streamlit/
+│   └── config.toml                           # Streamlit dark theme configuration
 ├── proximity_forest_benchmark_analysis.ipynb # Critical Difference Diagram visualizations
 ├── docs/
 │   └── Proximity_tree_DWDM_ProjectFile.pdf   # Full project report
@@ -134,3 +144,19 @@ jupyter notebook proximity_forest_benchmark_analysis.ipynb
 ## Documentation
 
 A comprehensive project report covering methodology, algorithm details, and extended analysis is available at `docs/Proximity_tree_DWDM_ProjectFile.pdf`.
+
+## Interactive Demo
+
+An interactive Streamlit application is provided for exploring the datasets, visualizing ECG waveforms, and running live inference on test samples.
+
+**Run locally:**
+```bash
+streamlit run app/streamlit_app.py
+```
+
+**Live deployment:** [manaskng-proximity-forest.streamlit.app](https://manaskng-proximity-forest.streamlit.app)
+
+The dashboard includes three sections:
+- **Problem Overview** — Clinical context, methodology, and benchmark results summary
+- **Data Explorer** — Interactive waveform viewer, class distribution charts, and classifier comparison
+- **Live Classification Demo** — Real-time inference on random ECG test samples with confusion matrix and classification report

@@ -21,3 +21,10 @@ ENV/
 # Large Datasets
 *.zip
 data/*.zip
+
+# Trained model files (large)
+app/models/*.pkl
+app/models/*.joblib
+
+# Streamlit cache
+.streamlit/secrets.toml
