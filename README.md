@@ -2,7 +2,7 @@
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://manaskng-proximity-forest.streamlit.app)
 &nbsp;
-[![Research Paper](https://img.shields.io/badge/Paper-Data%20Mining%20%26%20Knowledge%20Discovery%202019-blue)](https://doi.org/10.1007/s10618-019-00621-1)
+[![Research Paper](https://img.shields.io/badge/Paper-Data%20Mining%20%26%20Knowledge%20Discovery%202019-blue)](https://arxiv.org/abs/1808.10594)
 &nbsp;
 [![UCR Archive](https://img.shields.io/badge/Dataset-UCR%20Time%20Series%20Archive-green)](https://timeseriesclassification.com)
 

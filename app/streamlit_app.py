@@ -320,7 +320,7 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("**Links**")
     st.markdown(
-        "[Research Paper](https://doi.org/10.1007/s10618-019-00621-1)  \n"
+        "[Research Paper](https://arxiv.org/abs/1808.10594)  \n"
         "[GitHub Repository](https://github.com/manaskng/proximity-forest)  \n"
         "[UCR Archive](https://timeseriesclassification.com)"
     )
@@ -398,6 +398,60 @@ clf = ProximityForest(n_trees=20, n_splitters=5)
 clf.fit(X_train, y_train)  # shape: (n, 1, 96)
 proba = clf.predict_proba(X_test)
 # Preserved: DTW shape alignment, morphology""", language="python")
+
+    st.markdown("---")
+    st.markdown('<div class="section-header">Quick Test: Classify Your ECG</div>', unsafe_allow_html=True)
+    st.markdown("Try Proximity Forest right now by uploading an ECG time-series.")
+
+    quick_dataset = st.selectbox("Select Model for Inference", list(DATASETS.keys()), key="home_select")
+    q_info = DATASETS[quick_dataset]
+    q_len = q_info["series_length"]
+
+    with st.spinner(f"Loading {quick_dataset} model..."):
+        try:
+            q_clf = get_trained_model(quick_dataset)
+            _, _, q_X_test, _ = get_dataset(quick_dataset)
+            
+            q_sample = q_X_test[0, 0, :]
+            q_df = pd.DataFrame([q_sample])
+            q_csv = q_df.to_csv(index=False, header=False).encode()
+            
+            col_dl, col_up = st.columns([1, 2])
+            with col_dl:
+                st.download_button(
+                    label=f"Download Example ECG ({q_len} steps)",
+                    data=q_csv,
+                    file_name=f"{quick_dataset}_example.csv",
+                    mime="text/csv",
+                    key="home_dl"
+                )
+            with col_up:
+                q_uploaded = st.file_uploader(
+                    f"Upload CSV (exactly {q_len} values)",
+                    type=["csv"],
+                    key="home_up"
+                )
+                
+            if q_uploaded is not None:
+                df_up = pd.read_csv(q_uploaded, header=None)
+                if df_up.shape[1] != q_len:
+                    st.error(f"Error: Expected {q_len} values per row, got {df_up.shape[1]}.")
+                else:
+                    X_up = df_up.values[:, np.newaxis, :]
+                    preds = q_clf.predict(X_up)
+                    probas = q_clf.predict_proba(X_up)
+                    
+                    for i, (pred, proba_row) in enumerate(zip(preds, probas)):
+                        pred_name = q_info["classes"].get(str(pred), str(pred))
+                        confidence = proba_row[list(q_clf.classes_).index(pred)]
+                        is_normal = str(pred) == q_info["normal_class"]
+                        
+                        color = "#68D391" if is_normal else "#FC8181"
+                        st.success(f"**Prediction:** {pred_name} (Confidence: {confidence*100:.1f}%)")
+                        st.pyplot(plot_waveform(X_up[i, 0, :], pred_name, color, "Uploaded ECG"), use_container_width=True)
+
+        except Exception as e:
+            st.error(f"Error: {e}")
 
 
 # ===========================================================================
