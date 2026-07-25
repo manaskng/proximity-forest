@@ -1,0 +1,29 @@
+Dataset,Domain,Classifier,Accuracy,Train Time (s)
+ECG200,Medical / ECG,Proximity Forest,0.89,35.14
+ECG200,Medical / ECG,KNN-DTW (k=1),0.77,0.0
+ECG200,Medical / ECG,1-NN Euclidean,0.88,0.0
+ECG200,Medical / ECG,Random Forest,0.81,0.19
+ECGFiveDays,Medical / ECG,Proximity Forest,0.8525,7.56
+ECGFiveDays,Medical / ECG,KNN-DTW (k=1),0.7677,0.0
+ECGFiveDays,Medical / ECG,1-NN Euclidean,0.7967,0.0
+ECGFiveDays,Medical / ECG,Random Forest,0.77,0.11
+GunPoint,Motion Capture,Proximity Forest,0.9933,3.7
+GunPoint,Motion Capture,KNN-DTW (k=1),0.9067,0.0
+GunPoint,Motion Capture,1-NN Euclidean,0.9133,0.0
+GunPoint,Motion Capture,Random Forest,0.9067,0.18
+ItalyPowerDemand,Sensor / Power,Proximity Forest,0.9621,2.44
+ItalyPowerDemand,Sensor / Power,KNN-DTW (k=1),0.9504,0.0
+ItalyPowerDemand,Sensor / Power,1-NN Euclidean,0.9553,0.0
+ItalyPowerDemand,Sensor / Power,Random Forest,0.967,0.12
+TwoLeadECG,Medical / ECG,Proximity Forest,0.9824,0.92
+TwoLeadECG,Medical / ECG,KNN-DTW (k=1),0.9043,0.0
+TwoLeadECG,Medical / ECG,1-NN Euclidean,0.7471,0.0
+TwoLeadECG,Medical / ECG,Random Forest,0.712,0.11
+MoteStrain,Sensor,Proximity Forest,0.8738,0.59
+MoteStrain,Sensor,KNN-DTW (k=1),0.8347,0.0
+MoteStrain,Sensor,1-NN Euclidean,0.8786,0.0
+MoteStrain,Sensor,Random Forest,0.8842,0.12
+Coffee,Spectral,Proximity Forest,1.0,3.91
+Coffee,Spectral,KNN-DTW (k=1),1.0,0.0
+Coffee,Spectral,1-NN Euclidean,1.0,0.0
+Coffee,Spectral,Random Forest,0.9643,0.11

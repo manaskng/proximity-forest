@@ -1,6 +1,7 @@
+aeon
+scikit-learn
 pandas
 numpy
 matplotlib
+seaborn
 jupyter
-aeon
-scikit-learn

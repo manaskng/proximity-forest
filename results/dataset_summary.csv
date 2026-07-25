@@ -1,0 +1,8 @@
+Dataset,Domain,Train Samples,Test Samples,Series Length,Num Classes
+ECG200,Medical / ECG,100,100,96,2
+ECGFiveDays,Medical / ECG,23,861,136,2
+GunPoint,Motion Capture,50,150,150,2
+ItalyPowerDemand,Sensor / Power,67,1029,24,2
+TwoLeadECG,Medical / ECG,23,1139,82,2
+MoteStrain,Sensor,20,1252,84,2
+Coffee,Spectral,28,28,286,2
