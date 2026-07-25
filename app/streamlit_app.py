@@ -1,20 +1,34 @@
 """
-ECG Arrhythmia Detection — Streamlit Application
+CardioSense — ECG Arrhythmia Detection Dashboard
 ==================================================
-An interactive dashboard demonstrating the application of the Proximity Forest
-algorithm (Lucas et al., 2019) to cardiac arrhythmia detection using ECG
-time-series data from the UCR Time Series Archive.
+An interactive clinical-grade dashboard applying the Proximity Forest
+algorithm (Lucas et al., 2019) to cardiac arrhythmia detection.
+
+Metrics collected and displayed:
+    - Accuracy
+    - Precision (per class and weighted)
+    - Recall (per class and weighted)
+    - F1-Score (per class and weighted)
+    - Confusion Matrix
+    - Prediction Confidence (predict_proba)
 """
 
-import sys
 import os
 import warnings
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import seaborn as sns
 import streamlit as st
-from sklearn.metrics import accuracy_score, confusion_matrix, classification_report
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix,
+    classification_report,
+)
 
 warnings.filterwarnings("ignore")
 
@@ -22,62 +36,101 @@ warnings.filterwarnings("ignore")
 # Page configuration
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="ECG Arrhythmia Detection | Proximity Forest",
-    page_icon="heart",
+    page_title="CardioSense | ECG Arrhythmia Detection",
+    page_icon="❤",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ---------------------------------------------------------------------------
-# Custom CSS for a professional look
+# Custom CSS
 # ---------------------------------------------------------------------------
 st.markdown("""
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+
+    html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+    .hero-title {
+        font-size: 2.6rem;
+        font-weight: 700;
+        background: linear-gradient(90deg, #4C9BE8, #68D391);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        margin-bottom: 0;
+    }
+    .hero-sub {
+        color: #A0AEC0;
+        font-size: 1rem;
+        margin-top: 4px;
+        margin-bottom: 24px;
+    }
     .metric-card {
-        background-color: #1C2333;
+        background: linear-gradient(135deg, #1C2333, #2D3748);
         border: 1px solid #2D3748;
-        border-radius: 10px;
-        padding: 20px;
+        border-radius: 12px;
+        padding: 18px 20px;
         text-align: center;
     }
     .metric-value {
-        font-size: 2.2rem;
+        font-size: 2rem;
         font-weight: 700;
         color: #4C9BE8;
     }
+    .metric-value-green { color: #68D391; }
+    .metric-value-orange { color: #F6AD55; }
+    .metric-value-red { color: #FC8181; }
     .metric-label {
-        font-size: 0.85rem;
+        font-size: 0.78rem;
         color: #A0AEC0;
         margin-top: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+    .prediction-box-normal {
+        background: linear-gradient(135deg, #1A3A2A, #22543D);
+        border: 2px solid #38A169;
+        border-radius: 16px;
+        padding: 28px;
+        text-align: center;
+    }
+    .prediction-box-abnormal {
+        background: linear-gradient(135deg, #3A1A1A, #742A2A);
+        border: 2px solid #FC8181;
+        border-radius: 16px;
+        padding: 28px;
+        text-align: center;
+    }
+    .prediction-label {
+        font-size: 1.8rem;
+        font-weight: 700;
+        margin-bottom: 8px;
+    }
+    .prediction-normal { color: #68D391; }
+    .prediction-abnormal { color: #FC8181; }
+    .confidence-bar-container {
+        background: #2D3748;
+        border-radius: 20px;
+        height: 12px;
+        margin: 10px 0;
+        overflow: hidden;
     }
     .section-header {
         border-left: 4px solid #4C9BE8;
         padding-left: 12px;
-        margin: 24px 0 16px 0;
-    }
-    .result-badge-win {
-        background-color: #1A3A2A;
-        border: 1px solid #38A169;
-        color: #68D391;
-        padding: 2px 10px;
-        border-radius: 20px;
-        font-size: 0.8rem;
+        margin: 28px 0 16px 0;
+        font-size: 1.1rem;
         font-weight: 600;
     }
-    .result-badge-loss {
-        background-color: #2D1B1B;
-        border: 1px solid #FC8181;
-        color: #FC8181;
-        padding: 2px 10px;
-        border-radius: 20px;
-        font-size: 0.8rem;
+    .upload-zone {
+        border: 2px dashed #4C9BE8;
+        border-radius: 12px;
+        padding: 24px;
+        text-align: center;
+        background: #1C2333;
+        color: #A0AEC0;
     }
-    .stAlert {
-        border-radius: 8px;
-    }
-    div[data-testid="stSidebarContent"] {
-        background-color: #1C2333;
-    }
+    div[data-testid="stSidebarContent"] { background-color: #1C2333; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -86,62 +139,62 @@ st.markdown("""
 # ---------------------------------------------------------------------------
 DATASETS = {
     "ECG200": {
-        "description": "Distinguishes **normal heartbeats** from those caused by **Myocardial Infarction** (heart attack). Each sample is a single 96-step ECG cycle.",
+        "clinical_task": "Normal Heartbeat vs. Myocardial Infarction",
+        "description": "Each sample is a single 96-step ECG cycle. The task is to distinguish a **normal heartbeat** from one caused by **Myocardial Infarction** (heart attack).",
         "classes": {"-1": "Normal", "1": "Myocardial Infarction"},
-        "class_colors": {"-1": "#4C9BE8", "1": "#FC8181"},
-        "accuracy_pf": 0.8900,
-        "accuracy_dtw": 0.7700,
-        "accuracy_euc": 0.8800,
-        "accuracy_rf": 0.8100,
-        "clinical_note": "Myocardial Infarction causes characteristic ST-segment elevation and Q-wave changes in the ECG waveform.",
+        "class_colors": {"-1": "#68D391", "1": "#FC8181"},
+        "normal_class": "-1",
+        "series_length": 96,
+        "accuracy_pf": 0.8900, "accuracy_dtw": 0.7700,
+        "accuracy_euc": 0.8800, "accuracy_rf": 0.8100,
+        "clinical_note": "Myocardial Infarction causes ST-segment elevation and Q-wave changes detectable in waveform shape.",
     },
     "TwoLeadECG": {
-        "description": "Classifies the **difference signal** between two ECG leads. Distinguishes between **two distinct patients' cardiac rhythm patterns**.",
+        "clinical_task": "Two-Lead Patient Rhythm Classification",
+        "description": "Classifies the difference signal between two ECG leads, distinguishing between **two patients' cardiac rhythm patterns**.",
         "classes": {"1": "Patient A", "2": "Patient B"},
-        "class_colors": {"1": "#4C9BE8", "2": "#68D391"},
-        "accuracy_pf": 0.9824,
-        "accuracy_dtw": 0.9043,
-        "accuracy_euc": 0.7471,
-        "accuracy_rf": 0.7120,
-        "clinical_note": "Two-lead ECG differences capture subtle inter-patient rhythm variations. Proximity Forest's shape-based measures detect these where Euclidean distance fails.",
+        "class_colors": {"1": "#4C9BE8", "2": "#F6AD55"},
+        "normal_class": "1",
+        "series_length": 82,
+        "accuracy_pf": 0.9824, "accuracy_dtw": 0.9043,
+        "accuracy_euc": 0.7471, "accuracy_rf": 0.7120,
+        "clinical_note": "Shape-based measures capture inter-patient rhythm differences where Euclidean distance fails by 23.5%.",
     },
     "ECGFiveDays": {
-        "description": "ECG recordings from **one patient taken 5 days apart**. Tests whether the algorithm can identify the same patient's cardiac pattern across recording sessions.",
+        "clinical_task": "Intra-Patient Session Classification",
+        "description": "ECG recordings from **one patient taken 5 days apart**. Tests robustness of temporal pattern recognition across recording sessions.",
         "classes": {"1": "Day 1", "2": "Day 6"},
-        "class_colors": {"1": "#4C9BE8", "2": "#F6AD55"},
-        "accuracy_pf": 0.8525,
-        "accuracy_dtw": 0.7677,
-        "accuracy_euc": 0.7967,
-        "accuracy_rf": 0.7700,
-        "clinical_note": "Intra-patient ECG variability across days tests the robustness of temporal pattern recognition.",
+        "class_colors": {"1": "#4C9BE8", "2": "#B794F4"},
+        "normal_class": "1",
+        "series_length": 136,
+        "accuracy_pf": 0.8525, "accuracy_dtw": 0.7677,
+        "accuracy_euc": 0.7967, "accuracy_rf": 0.7700,
+        "clinical_note": "Intra-patient ECG variability across days tests the temporal robustness of distance-based classifiers.",
     },
 }
 
 # ---------------------------------------------------------------------------
-# Cached model and data loading
+# Cached resource loaders
 # ---------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
-def load_aeon():
-    """Import aeon modules (cached so import happens only once)."""
-    from aeon.classification.distance_based import ProximityForest, KNeighborsTimeSeriesClassifier
+def get_aeon():
+    from aeon.classification.distance_based import ProximityForest
     from aeon.datasets import load_classification
-    return ProximityForest, KNeighborsTimeSeriesClassifier, load_classification
+    return ProximityForest, load_classification
 
 
 @st.cache_resource(show_spinner=False)
-def load_dataset(name):
-    """Load and cache a UCR dataset."""
-    _, _, load_classification = load_aeon()
+def get_dataset(name):
+    _, load_classification = get_aeon()
     X_train, y_train = load_classification(name, split="train")
     X_test, y_test = load_classification(name, split="test")
     return X_train, y_train, X_test, y_test
 
 
 @st.cache_resource(show_spinner=False)
-def train_model(dataset_name):
-    """Train and cache the Proximity Forest model for a given dataset."""
-    ProximityForest, _, _ = load_aeon()
-    X_train, y_train, X_test, y_test = load_dataset(dataset_name)
+def get_trained_model(name):
+    ProximityForest, _ = get_aeon()
+    X_train, y_train, _, _ = get_dataset(name)
     clf = ProximityForest(n_trees=20, n_splitters=5, random_state=42)
     clf.fit(X_train, y_train)
     return clf
@@ -150,410 +203,540 @@ def train_model(dataset_name):
 # ---------------------------------------------------------------------------
 # Plotting helpers
 # ---------------------------------------------------------------------------
-def plot_waveforms(X, y, dataset_name, class_map, class_colors, n_samples=3):
-    """Plot ECG waveform samples per class."""
+FIG_BG = "#0E1117"
+AX_BG = "#1C2333"
+GRID_COLOR = "#2D3748"
+TEXT_COLOR = "#A0AEC0"
+
+
+def styled_fig(figsize):
+    fig, ax = plt.subplots(figsize=figsize, facecolor=FIG_BG)
+    ax.set_facecolor(AX_BG)
+    for spine in ax.spines.values():
+        spine.set_edgecolor(GRID_COLOR)
+    ax.tick_params(colors=TEXT_COLOR)
+    ax.grid(True, alpha=0.15, color=GRID_COLOR)
+    return fig, ax
+
+
+def plot_waveform(signal, label, color, title="ECG Waveform"):
+    fig, ax = styled_fig((9, 2.8))
+    ax.plot(signal, color=color, linewidth=2.0)
+    ax.fill_between(range(len(signal)), signal, alpha=0.08, color=color)
+    ax.set_xlabel("Time Step", color=TEXT_COLOR, fontsize=9)
+    ax.set_ylabel("Amplitude (z-norm)", color=TEXT_COLOR, fontsize=9)
+    ax.set_title(f"{title} — {label}", color="#FAFAFA", fontsize=11, pad=8)
+    fig.patch.set_facecolor(FIG_BG)
+    plt.tight_layout()
+    return fig
+
+
+def plot_multi_waveforms(X, y, class_map, class_colors, n=3):
     classes = np.unique(y)
-    fig, axes = plt.subplots(
-        len(classes), 1,
-        figsize=(10, 2.8 * len(classes)),
-        facecolor="#0E1117"
-    )
+    fig, axes = plt.subplots(len(classes), 1,
+                              figsize=(9, 2.8 * len(classes)), facecolor=FIG_BG)
     if len(classes) == 1:
         axes = [axes]
-
     for ax, cls in zip(axes, classes):
-        mask = y == cls
-        indices = np.where(mask)[0][:n_samples]
-        label = class_map.get(str(cls), str(cls))
+        idxs = np.where(y == cls)[0][:n]
         color = class_colors.get(str(cls), "#4C9BE8")
-
-        for i, idx in enumerate(indices):
-            ax.plot(
-                X[idx, 0, :],
-                color=color,
-                alpha=0.8 - i * 0.15,
-                linewidth=1.5,
-                label=f"Sample {i+1}" if i == 0 else None,
-            )
-        ax.set_facecolor("#1C2333")
-        ax.set_title(f"Class: {label}", color="#FAFAFA", fontsize=11, pad=8)
-        ax.set_xlabel("Time Step", color="#A0AEC0", fontsize=9)
-        ax.set_ylabel("Amplitude (z-norm)", color="#A0AEC0", fontsize=9)
-        ax.tick_params(colors="#A0AEC0")
+        label = class_map.get(str(cls), str(cls))
+        for i, idx in enumerate(idxs):
+            ax.plot(X[idx, 0, :], color=color, alpha=0.85 - i * 0.2,
+                    linewidth=1.6, label=f"Sample {i+1}" if i == 0 else "")
+        ax.set_facecolor(AX_BG)
+        ax.set_title(f"Class: {label}", color="#FAFAFA", fontsize=10, pad=6)
+        ax.set_xlabel("Time Step", color=TEXT_COLOR, fontsize=9)
+        ax.set_ylabel("Amplitude", color=TEXT_COLOR, fontsize=9)
+        ax.tick_params(colors=TEXT_COLOR)
         for spine in ax.spines.values():
-            spine.set_edgecolor("#2D3748")
-        ax.grid(True, alpha=0.15, color="#4A5568")
-
-    fig.suptitle(
-        f"{dataset_name} — ECG Waveform Samples by Class",
-        color="#FAFAFA", fontsize=13, y=1.01
-    )
-    fig.patch.set_facecolor("#0E1117")
+            spine.set_edgecolor(GRID_COLOR)
+        ax.grid(True, alpha=0.12, color=GRID_COLOR)
+    fig.suptitle("ECG Sample Waveforms by Class", color="#FAFAFA", fontsize=12, y=1.01)
+    fig.patch.set_facecolor(FIG_BG)
     plt.tight_layout()
     return fig
 
 
-def plot_class_distribution(y, class_map, class_colors):
-    """Plot class distribution bar chart."""
-    classes, counts = np.unique(y, return_counts=True)
-    labels = [class_map.get(str(c), str(c)) for c in classes]
-    colors = [class_colors.get(str(c), "#4C9BE8") for c in classes]
-
-    fig, ax = plt.subplots(figsize=(5, 3), facecolor="#0E1117")
-    ax.bar(labels, counts, color=colors, edgecolor="#2D3748", linewidth=0.8)
-    ax.set_facecolor("#1C2333")
-    ax.set_ylabel("Sample Count", color="#A0AEC0")
-    ax.set_title("Training Class Distribution", color="#FAFAFA", pad=10)
-    ax.tick_params(colors="#A0AEC0")
-    for spine in ax.spines.values():
-        spine.set_edgecolor("#2D3748")
-    ax.grid(True, axis="y", alpha=0.15, color="#4A5568")
-    fig.patch.set_facecolor("#0E1117")
-    plt.tight_layout()
-    return fig
-
-
-def plot_accuracy_comparison(dataset_info):
-    """Plot bar chart comparing classifier accuracies."""
-    classifiers = ["Proximity Forest", "KNN-DTW (k=1)", "1-NN Euclidean", "Random Forest"]
-    values = [
-        dataset_info["accuracy_pf"],
-        dataset_info["accuracy_dtw"],
-        dataset_info["accuracy_euc"],
-        dataset_info["accuracy_rf"],
-    ]
-    colors = ["#4C9BE8", "#68D391", "#F6AD55", "#FC8181"]
-    colors_final = [colors[i] if values[i] == max(values) else "#4A5568" for i in range(len(values))]
-    colors_final[0] = "#4C9BE8"  # Always highlight PF
-
-    fig, ax = plt.subplots(figsize=(7, 3.5), facecolor="#0E1117")
-    bars = ax.bar(classifiers, [v * 100 for v in values], color=colors_final, edgecolor="#2D3748", linewidth=0.8)
-    ax.set_facecolor("#1C2333")
-    ax.set_ylabel("Accuracy (%)", color="#A0AEC0")
-    ax.set_title("Classifier Accuracy Comparison", color="#FAFAFA", pad=10)
-    ax.set_ylim(0, 110)
-    ax.tick_params(colors="#A0AEC0", axis="both")
-    ax.set_xticklabels(classifiers, rotation=15, ha="right", fontsize=9)
-    for spine in ax.spines.values():
-        spine.set_edgecolor("#2D3748")
-    ax.grid(True, axis="y", alpha=0.15, color="#4A5568")
-
-    for bar, val in zip(bars, values):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height() + 1.5,
-            f"{val*100:.1f}%",
-            ha="center", va="bottom",
-            color="#FAFAFA", fontsize=9, fontweight="bold"
-        )
-    fig.patch.set_facecolor("#0E1117")
-    plt.tight_layout()
-    return fig
-
-
-def plot_confusion_matrix_fig(cm, class_labels):
-    """Plot confusion matrix heatmap."""
-    fig, ax = plt.subplots(figsize=(4, 3.5), facecolor="#0E1117")
-    sns.heatmap(
-        cm, annot=True, fmt="d", cmap="Blues",
-        xticklabels=class_labels, yticklabels=class_labels,
-        ax=ax, linewidths=0.5, cbar_kws={"shrink": 0.8}
-    )
-    ax.set_xlabel("Predicted", color="#A0AEC0")
-    ax.set_ylabel("Actual", color="#A0AEC0")
+def plot_cm(cm, labels):
+    fig, ax = plt.subplots(figsize=(4.5, 3.8), facecolor=FIG_BG)
+    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
+                xticklabels=labels, yticklabels=labels, ax=ax,
+                linewidths=0.5, cbar_kws={"shrink": 0.75})
+    ax.set_xlabel("Predicted", color=TEXT_COLOR)
+    ax.set_ylabel("Actual", color=TEXT_COLOR)
     ax.set_title("Confusion Matrix", color="#FAFAFA", pad=10)
-    ax.tick_params(colors="#A0AEC0")
-    fig.patch.set_facecolor("#0E1117")
-    ax.set_facecolor("#1C2333")
+    ax.tick_params(colors=TEXT_COLOR)
+    ax.set_facecolor(AX_BG)
+    fig.patch.set_facecolor(FIG_BG)
     plt.tight_layout()
     return fig
+
+
+def plot_accuracy_bars(info):
+    names = ["Proximity Forest", "KNN-DTW", "1-NN Euclidean", "Random Forest"]
+    vals = [info["accuracy_pf"], info["accuracy_dtw"],
+            info["accuracy_euc"], info["accuracy_rf"]]
+    colors = ["#4C9BE8", "#68D391", "#F6AD55", "#FC8181"]
+
+    fig, ax = styled_fig((7, 3.2))
+    bars = ax.bar(names, [v * 100 for v in vals], color=colors,
+                  edgecolor=GRID_COLOR, linewidth=0.6)
+    ax.set_ylabel("Accuracy (%)", color=TEXT_COLOR)
+    ax.set_ylim(0, 115)
+    ax.set_xticklabels(names, rotation=15, ha="right", fontsize=9)
+    ax.set_title("Classifier Accuracy Comparison", color="#FAFAFA", pad=10)
+    for bar, val in zip(bars, vals):
+        ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 1.5,
+                f"{val*100:.1f}%", ha="center", va="bottom",
+                color="#FAFAFA", fontsize=9, fontweight="bold")
+    fig.patch.set_facecolor(FIG_BG)
+    plt.tight_layout()
+    return fig
+
+
+def metric_card(value, label, color_class=""):
+    return f"""
+    <div class="metric-card">
+        <div class="metric-value {color_class}">{value}</div>
+        <div class="metric-label">{label}</div>
+    </div>"""
 
 
 # ===========================================================================
-# SIDEBAR NAVIGATION
+# SIDEBAR
 # ===========================================================================
 with st.sidebar:
-    st.markdown("## ECG Arrhythmia Detection")
-    st.markdown("*Proximity Forest | Lucas et al. (2019)*")
+    st.markdown("## CardioSense")
+    st.markdown("*ECG Arrhythmia Detection*")
+    st.caption("Proximity Forest | Lucas et al., 2019")
     st.markdown("---")
-
-    page = st.radio(
-        "Navigation",
-        ["Problem Overview", "Data Explorer", "Live Classification Demo"],
-        label_visibility="collapsed"
-    )
-
+    page = st.radio("Navigation", [
+        "Home",
+        "Dataset Explorer",
+        "Model Performance",
+        "Live Prediction",
+    ], label_visibility="collapsed")
     st.markdown("---")
-    st.markdown("**References**")
+    st.markdown("**Links**")
     st.markdown(
         "[Research Paper](https://doi.org/10.1007/s10618-019-00621-1)  \n"
-        "[Source Code](https://github.com/manaskng/proximity-forest)  \n"
+        "[GitHub Repository](https://github.com/manaskng/proximity-forest)  \n"
         "[UCR Archive](https://timeseriesclassification.com)"
     )
     st.markdown("---")
-    st.caption("Built using `aeon`, `scikit-learn`, `streamlit`")
+    st.caption("Built with `aeon` · `scikit-learn` · `streamlit`")
 
 
 # ===========================================================================
-# PAGE 1 — PROBLEM OVERVIEW
+# PAGE 1 — HOME
 # ===========================================================================
-if page == "Problem Overview":
-    st.markdown("# ECG Arrhythmia Detection")
-    st.markdown("### Applying Proximity Forest to Cardiac Time-Series Classification")
-    st.markdown("---")
+if page == "Home":
+    st.markdown('<div class="hero-title">CardioSense</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="hero-sub">ECG Arrhythmia Detection using Proximity Forest — Lucas et al. (2019)</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown("""
-    Cardiac arrhythmia — an irregular heartbeat pattern — is a leading cause of stroke and sudden cardiac death
-    worldwide. An **electrocardiogram (ECG)** records the electrical activity of the heart as a time-series
-    waveform. Automatically classifying this waveform as normal or abnormal is a critical clinical challenge.
+    Cardiac arrhythmia is an irregular heartbeat pattern and a leading cause of stroke and sudden cardiac death.
+    An **ECG (electrocardiogram)** captures this as a time-series waveform. The challenge is to automatically
+    classify the waveform as **normal or abnormal** — a problem standard ML models solve poorly because they
+    ignore the temporal shape of the signal.
 
-    Standard machine learning models treat ECG data as a flat table of numbers, **ignoring the temporal order**
-    of the signal. This causes them to miss the morphological patterns (ST-segment elevation, QRS shape)
-    that clinicians use to diagnose arrhythmias.
-
-    **Proximity Forest** (Lucas et al., 2019) solves this by measuring the **geometric shape similarity**
-    between waveforms using 11 temporal distance measures including Dynamic Time Warping (DTW), LCSS, and MSM —
-    analogous to how a cardiologist reads the visual shape of a heartbeat.
+    **Proximity Forest** solves this by measuring the **geometric shape similarity** between waveforms using
+    11 temporal distance measures (DTW, LCSS, MSM, ERP, TWE, and more) — analogous to how a cardiologist
+    reads the morphology of a heartbeat visually.
     """)
 
     st.markdown("---")
-    st.markdown('<div class="section-header"><h3>Benchmark Results</h3></div>', unsafe_allow_html=True)
-    st.markdown("Proximity Forest was evaluated against three baseline classifiers across three ECG benchmark datasets.")
-
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.markdown("""
-        <div class="metric-card">
-            <div class="metric-value">93.63%</div>
-            <div class="metric-label">Average Accuracy<br>Proximity Forest</div>
-        </div>""", unsafe_allow_html=True)
-    with col2:
-        st.markdown("""
-        <div class="metric-card">
-            <div class="metric-value">+6%</div>
-            <div class="metric-label">Over KNN-DTW<br>Baseline</div>
-        </div>""", unsafe_allow_html=True)
-    with col3:
-        st.markdown("""
-        <div class="metric-card">
-            <div class="metric-value">98.24%</div>
-            <div class="metric-label">Best Accuracy<br>TwoLeadECG</div>
-        </div>""", unsafe_allow_html=True)
-    with col4:
-        st.markdown("""
-        <div class="metric-card">
-            <div class="metric-value">7</div>
-            <div class="metric-label">Benchmark Datasets<br>Evaluated</div>
-        </div>""", unsafe_allow_html=True)
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.markdown(metric_card("93.63%", "Average Accuracy"), unsafe_allow_html=True)
+    with c2:
+        st.markdown(metric_card("98.24%", "Best ECG Accuracy", "metric-value-green"), unsafe_allow_html=True)
+    with c3:
+        st.markdown(metric_card("+6%", "Over KNN-DTW Baseline", "metric-value-orange"), unsafe_allow_html=True)
+    with c4:
+        st.markdown(metric_card("4 / 7", "Dataset Wins", "metric-value-green"), unsafe_allow_html=True)
 
     st.markdown("---")
-    st.markdown('<div class="section-header"><h3>ECG Dataset Results</h3></div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">ECG Benchmark Results</div>', unsafe_allow_html=True)
 
-    results_data = {
+    results_df = pd.DataFrame({
         "Dataset": ["ECG200", "TwoLeadECG", "ECGFiveDays"],
-        "Clinical Task": [
-            "Normal vs. Myocardial Infarction",
-            "Two-lead patient rhythm classification",
-            "Intra-patient session classification",
-        ],
+        "Clinical Task": ["Normal vs. Myocardial Infarction",
+                          "Two-lead patient rhythm", "Intra-patient session"],
         "Proximity Forest": ["89.00%", "98.24%", "85.25%"],
         "KNN-DTW": ["77.00%", "90.43%", "76.77%"],
         "1-NN Euclidean": ["88.00%", "74.71%", "79.67%"],
         "Random Forest": ["81.00%", "71.20%", "77.00%"],
-    }
-
-    import pandas as pd
-    df_display = pd.DataFrame(results_data)
-    st.dataframe(df_display, use_container_width=True, hide_index=True)
+    })
+    st.dataframe(results_df, use_container_width=True, hide_index=True)
 
     st.info(
-        "On TwoLeadECG, Proximity Forest achieves **98.24%** while 1-NN Euclidean only reaches **74.71%** "
-        "— a 23.5 percentage point gap. This demonstrates the critical importance of shape-based temporal "
-        "distance measures over amplitude-based metrics for ECG classification.",
+        "On **TwoLeadECG**, Proximity Forest achieves **98.24%** while 1-NN Euclidean reaches only **74.71%** "
+        "— a 23.5-point gap. Temporal shape-based distance measures are critical for ECG classification.",
         icon="ℹ️"
     )
 
     st.markdown("---")
-    st.markdown('<div class="section-header"><h3>Why Temporal Distance Measures Matter</h3></div>', unsafe_allow_html=True)
-
+    st.markdown('<div class="section-header">How It Works</div>', unsafe_allow_html=True)
     col_a, col_b = st.columns(2)
     with col_a:
-        st.markdown("**Standard ML Approach (fails on ECG)**")
-        st.code("""
-# Flatten time-series → ignore temporal order
-X_flat = X.reshape(n_samples, -1)  # (n, 96)
-clf = RandomForestClassifier()
-clf.fit(X_flat, y)
-# Lost: waveform shape, temporal ordering""", language="python")
-
+        st.markdown("**Standard ML — Fails on ECG**")
+        st.code("""# Flatten → lose temporal order
+X_flat = X.reshape(n, -1)  # (n, 96)
+rf = RandomForestClassifier()
+rf.fit(X_flat, y)
+# PROBLEM: t=5 and t=6 treated as independent features
+# Waveform shape is completely lost""", language="python")
     with col_b:
-        st.markdown("**Proximity Forest Approach (correct for ECG)**")
-        st.code("""
-# Use raw time-series shape directly
+        st.markdown("**Proximity Forest — Correct for ECG**")
+        st.code("""# Use raw waveform shape directly
 clf = ProximityForest(n_trees=20, n_splitters=5)
-clf.fit(X_train, y_train)
-# Preserved: DTW shape alignment, waveform morphology""", language="python")
+clf.fit(X_train, y_train)  # shape: (n, 1, 96)
+proba = clf.predict_proba(X_test)
+# Preserved: DTW shape alignment, morphology""", language="python")
 
 
 # ===========================================================================
-# PAGE 2 — DATA EXPLORER
+# PAGE 2 — DATASET EXPLORER
 # ===========================================================================
-elif page == "Data Explorer":
-    st.markdown("# Data Explorer")
-    st.markdown("Explore the ECG time-series datasets used in this study.")
+elif page == "Dataset Explorer":
+    st.markdown("# Dataset Explorer")
+    st.markdown("Visualize the ECG time-series datasets used in this study.")
     st.markdown("---")
 
-    selected = st.selectbox(
-        "Select Dataset",
-        list(DATASETS.keys()),
-        format_func=lambda x: f"{x} — {DATASETS[x]['clinical_task'] if 'clinical_task' in DATASETS[x] else x}"
-    )
+    selected = st.selectbox("Select Dataset", list(DATASETS.keys()),
+                            format_func=lambda x: f"{x} — {DATASETS[x]['clinical_task']}")
     info = DATASETS[selected]
 
     st.markdown(f"**Clinical Task:** {info['description']}")
     st.info(info["clinical_note"], icon="ℹ️")
 
-    with st.spinner(f"Loading {selected} dataset..."):
+    with st.spinner(f"Loading {selected}..."):
         try:
-            X_train, y_train, X_test, y_test = load_dataset(selected)
+            X_train, y_train, X_test, y_test = get_dataset(selected)
 
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Training Samples", X_train.shape[0])
-            col2.metric("Test Samples", X_test.shape[0])
-            col3.metric("Series Length", X_train.shape[2])
-            col4.metric("Classes", len(np.unique(y_train)))
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Train Samples", X_train.shape[0])
+            c2.metric("Test Samples", X_test.shape[0])
+            c3.metric("Series Length", X_train.shape[2])
+            c4.metric("Classes", len(np.unique(y_train)))
 
             st.markdown("---")
-            col_left, col_right = st.columns([2, 1])
+            col_l, col_r = st.columns([3, 2])
+            with col_l:
+                st.markdown("**Sample Waveforms by Class**")
+                fig = plot_multi_waveforms(X_train, y_train,
+                                           info["classes"], info["class_colors"])
+                st.pyplot(fig, use_container_width=True)
+            with col_r:
+                st.markdown("**Class Distribution (Training Set)**")
+                classes, counts = np.unique(y_train, return_counts=True)
+                labels = [info["classes"].get(str(c), str(c)) for c in classes]
+                colors = [info["class_colors"].get(str(c), "#4C9BE8") for c in classes]
+                fig2, ax2 = styled_fig((5, 2.8))
+                ax2.bar(labels, counts, color=colors, edgecolor=GRID_COLOR, linewidth=0.7)
+                ax2.set_ylabel("Count", color=TEXT_COLOR)
+                ax2.set_title("Class Distribution", color="#FAFAFA", pad=8)
+                fig2.patch.set_facecolor(FIG_BG)
+                plt.tight_layout()
+                st.pyplot(fig2, use_container_width=True)
 
-            with col_left:
-                st.markdown("**ECG Waveform Samples by Class**")
-                fig_wave = plot_waveforms(
-                    X_train, y_train, selected,
-                    info["classes"], info["class_colors"]
+                st.markdown("**Classifier Comparison**")
+                st.pyplot(plot_accuracy_bars(info), use_container_width=True)
+        except Exception as e:
+            st.error(f"Could not load {selected}: {e}")
+
+
+# ===========================================================================
+# PAGE 3 — MODEL PERFORMANCE
+# ===========================================================================
+elif page == "Model Performance":
+    st.markdown("# Model Performance")
+    st.markdown("Full evaluation metrics: Accuracy, Precision, Recall, F1, and Confusion Matrix.")
+    st.markdown("---")
+
+    selected = st.selectbox("Select Dataset", list(DATASETS.keys()),
+                            format_func=lambda x: f"{x} — {DATASETS[x]['clinical_task']}")
+    info = DATASETS[selected]
+
+    with st.spinner(f"Loading model and evaluating on {selected} test set..."):
+        try:
+            X_train, y_train, X_test, y_test = get_dataset(selected)
+            clf = get_trained_model(selected)
+            y_pred = clf.predict(X_test)
+
+            acc = accuracy_score(y_test, y_pred)
+            prec = precision_score(y_test, y_pred, average="weighted", zero_division=0)
+            rec = recall_score(y_test, y_pred, average="weighted", zero_division=0)
+            f1 = f1_score(y_test, y_pred, average="weighted", zero_division=0)
+
+            st.markdown('<div class="section-header">Overall Metrics — Proximity Forest</div>',
+                        unsafe_allow_html=True)
+            c1, c2, c3, c4 = st.columns(4)
+            with c1:
+                st.markdown(metric_card(f"{acc*100:.2f}%", "Accuracy"), unsafe_allow_html=True)
+            with c2:
+                st.markdown(metric_card(f"{prec*100:.2f}%", "Precision (Weighted)",
+                                        "metric-value-green"), unsafe_allow_html=True)
+            with c3:
+                st.markdown(metric_card(f"{rec*100:.2f}%", "Recall (Weighted)",
+                                        "metric-value-orange"), unsafe_allow_html=True)
+            with c4:
+                st.markdown(metric_card(f"{f1*100:.2f}%", "F1-Score (Weighted)",
+                                        "metric-value-green"), unsafe_allow_html=True)
+
+            st.markdown("---")
+            col_cm, col_rep = st.columns([1, 2])
+            with col_cm:
+                st.markdown("**Confusion Matrix**")
+                class_labels = [info["classes"].get(str(c), str(c))
+                                 for c in sorted(np.unique(y_test))]
+                cm = confusion_matrix(y_test, y_pred)
+                st.pyplot(plot_cm(cm, class_labels), use_container_width=True)
+
+            with col_rep:
+                st.markdown("**Per-Class Classification Report**")
+                report_dict = classification_report(
+                    y_test, y_pred,
+                    target_names=class_labels,
+                    output_dict=True,
+                    zero_division=0
                 )
-                st.pyplot(fig_wave, use_container_width=True)
+                report_rows = []
+                for cls in class_labels:
+                    if cls in report_dict:
+                        r = report_dict[cls]
+                        report_rows.append({
+                            "Class": cls,
+                            "Precision": f"{r['precision']*100:.2f}%",
+                            "Recall": f"{r['recall']*100:.2f}%",
+                            "F1-Score": f"{r['f1-score']*100:.2f}%",
+                            "Support": int(r["support"]),
+                        })
+                st.dataframe(pd.DataFrame(report_rows), use_container_width=True,
+                             hide_index=True)
 
-            with col_right:
-                st.markdown("**Class Distribution**")
-                fig_dist = plot_class_distribution(
-                    y_train, info["classes"], info["class_colors"]
-                )
-                st.pyplot(fig_dist, use_container_width=True)
-
-                st.markdown("**Classifier Accuracy**")
-                fig_acc = plot_accuracy_comparison(info)
-                st.pyplot(fig_acc, use_container_width=True)
+                st.markdown("**Accuracy vs. Baselines**")
+                st.pyplot(plot_accuracy_bars(info), use_container_width=True)
 
         except Exception as e:
-            st.error(f"Could not load dataset {selected}. Error: {e}")
+            st.error(f"Error during evaluation: {e}")
 
 
 # ===========================================================================
-# PAGE 3 — LIVE CLASSIFICATION DEMO
+# PAGE 4 — LIVE PREDICTION
 # ===========================================================================
-elif page == "Live Classification Demo":
-    st.markdown("# Live Classification Demo")
+elif page == "Live Prediction":
+    st.markdown("# Live Prediction")
     st.markdown(
-        "Select a dataset and classify a random ECG sample using the pre-trained Proximity Forest model."
+        "Classify an ECG signal and receive a prediction with confidence score, "
+        "waveform visualization, and full model metrics."
     )
     st.markdown("---")
 
-    selected = st.selectbox("Select ECG Dataset", list(DATASETS.keys()))
+    selected = st.selectbox("Select Dataset", list(DATASETS.keys()),
+                            format_func=lambda x: f"{x} — {DATASETS[x]['clinical_task']}")
     info = DATASETS[selected]
+    series_len = info["series_length"]
 
-    st.markdown(f"**Task:** {info['description']}")
+    tab1, tab2 = st.tabs(["Random Test Sample", "Upload Your Own ECG (.csv)"])
 
-    col_train, col_info = st.columns([1, 2])
-    with col_train:
-        st.markdown("**Model Configuration**")
-        st.code(
-            "ProximityForest(\n    n_trees=20,\n    n_splitters=5,\n    random_state=42\n)",
-            language="python"
-        )
-
-    with col_info:
-        st.markdown("**How inference works**")
-        st.markdown("""
-        1. A random ECG sample is selected from the test set
-        2. The Proximity Forest computes distances from the sample to training exemplars using 11 temporal distance measures
-        3. Each of the 20 trees votes for a class
-        4. The majority vote is the final prediction
-        """)
-
-    st.markdown("---")
-
-    with st.spinner(f"Loading {selected} dataset and training model (first run only)..."):
+    with st.spinner(f"Loading model for {selected}..."):
         try:
-            X_train, y_train, X_test, y_test = load_dataset(selected)
-            clf = train_model(selected)
-            st.success("Model ready.", icon="✓")
+            X_train, y_train, X_test, y_test = get_dataset(selected)
+            clf = get_trained_model(selected)
+            model_ready = True
         except Exception as e:
-            st.error(f"Error loading model: {e}")
-            st.stop()
+            st.error(f"Model loading failed: {e}")
+            model_ready = False
 
-    if st.button("Classify a Random ECG Sample", type="primary", use_container_width=True):
-        idx = np.random.randint(0, len(X_test))
-        sample = X_test[idx:idx+1]
-        true_label = y_test[idx]
-        predicted_label = clf.predict(sample)[0]
+    if model_ready:
+        # --- TAB 1: RANDOM TEST SAMPLE ---
+        with tab1:
+            st.markdown(f"**Dataset:** {selected} — {info['clinical_task']}")
+            if st.button("Classify a Random ECG Sample", type="primary",
+                         use_container_width=True, key="random_btn"):
+                idx = np.random.randint(0, len(X_test))
+                sample = X_test[idx:idx+1]
+                true_label = y_test[idx]
+                true_name = info["classes"].get(str(true_label), str(true_label))
+                color = info["class_colors"].get(str(true_label), "#4C9BE8")
 
-        true_name = info["classes"].get(str(true_label), str(true_label))
-        pred_name = info["classes"].get(str(predicted_label), str(predicted_label))
-        correct = str(true_label) == str(predicted_label)
+                pred_label = clf.predict(sample)[0]
+                pred_name = info["classes"].get(str(pred_label), str(pred_label))
+                proba = clf.predict_proba(sample)[0]
+                classes_order = clf.classes_
+                pred_idx = list(classes_order).index(pred_label)
+                confidence = proba[pred_idx]
+                correct = str(true_label) == str(pred_label)
 
-        st.markdown("---")
-        col_wave, col_result = st.columns([3, 2])
+                st.markdown("---")
+                col_wave, col_result = st.columns([3, 2])
 
-        with col_wave:
-            st.markdown("**ECG Waveform — Test Sample**")
-            color = info["class_colors"].get(str(true_label), "#4C9BE8")
-            fig, ax = plt.subplots(figsize=(8, 3), facecolor="#0E1117")
-            ax.plot(sample[0, 0, :], color=color, linewidth=2)
-            ax.set_facecolor("#1C2333")
-            ax.set_xlabel("Time Step", color="#A0AEC0")
-            ax.set_ylabel("Amplitude (z-norm)", color="#A0AEC0")
-            ax.tick_params(colors="#A0AEC0")
-            for spine in ax.spines.values():
-                spine.set_edgecolor("#2D3748")
-            ax.grid(True, alpha=0.15, color="#4A5568")
-            fig.patch.set_facecolor("#0E1117")
-            plt.tight_layout()
-            st.pyplot(fig, use_container_width=True)
+                with col_wave:
+                    st.markdown("**ECG Waveform**")
+                    st.pyplot(
+                        plot_waveform(sample[0, 0, :], true_name, color),
+                        use_container_width=True
+                    )
 
-        with col_result:
-            st.markdown("**Classification Result**")
-            st.metric("True Class", true_name)
-            st.metric("Predicted Class", pred_name)
+                with col_result:
+                    is_normal = str(pred_label) == info["normal_class"]
+                    if is_normal:
+                        box_class = "prediction-box-normal"
+                        label_class = "prediction-normal"
+                        icon = "✓"
+                    else:
+                        box_class = "prediction-box-abnormal"
+                        label_class = "prediction-abnormal"
+                        icon = "!"
 
-            if correct:
-                st.markdown(
-                    '<span class="result-badge-win">CORRECT CLASSIFICATION</span>',
-                    unsafe_allow_html=True
-                )
-            else:
-                st.markdown(
-                    '<span class="result-badge-loss">MISCLASSIFICATION</span>',
-                    unsafe_allow_html=True
-                )
+                    st.markdown(f"""
+                    <div class="{box_class}">
+                        <div style="font-size:2.5rem">{icon}</div>
+                        <div class="prediction-label {label_class}">{pred_name}</div>
+                        <div style="color:#A0AEC0; font-size:0.9rem">Predicted Class</div>
+                    </div>""", unsafe_allow_html=True)
 
-            st.markdown(f"**Model Accuracy on Full Test Set:** `{info['accuracy_pf']*100:.2f}%`")
+                    st.markdown("")
+                    cc1, cc2 = st.columns(2)
+                    with cc1:
+                        st.metric("True Class", true_name)
+                    with cc2:
+                        result_str = "CORRECT" if correct else "INCORRECT"
+                        st.metric("Result", result_str)
 
-        st.markdown("---")
-        st.markdown("**Confusion Matrix — Full Test Set**")
-        y_pred_all = clf.predict(X_test)
-        cm = confusion_matrix(y_test, y_pred_all)
-        class_labels = [
-            info["classes"].get(str(c), str(c))
-            for c in sorted(np.unique(y_test))
-        ]
+                    st.markdown(f"**Prediction Confidence**")
+                    st.progress(float(confidence))
+                    st.markdown(f"<div style='text-align:center; font-size:1.4rem; font-weight:700; color:#4C9BE8'>{confidence*100:.1f}%</div>",
+                                unsafe_allow_html=True)
 
-        col_cm, col_report = st.columns([1, 2])
-        with col_cm:
-            fig_cm = plot_confusion_matrix_fig(cm, class_labels)
-            st.pyplot(fig_cm, use_container_width=True)
+                st.markdown("---")
+                st.markdown("**Full Test Set Metrics — Proximity Forest**")
+                y_pred_all = clf.predict(X_test)
+                proba_all = clf.predict_proba(X_test)
+                acc = accuracy_score(y_test, y_pred_all)
+                prec = precision_score(y_test, y_pred_all, average="weighted", zero_division=0)
+                rec = recall_score(y_test, y_pred_all, average="weighted", zero_division=0)
+                f1 = f1_score(y_test, y_pred_all, average="weighted", zero_division=0)
 
-        with col_report:
-            st.markdown("**Classification Report**")
-            report = classification_report(y_test, y_pred_all, target_names=class_labels)
-            st.code(report, language="text")
+                m1, m2, m3, m4 = st.columns(4)
+                with m1:
+                    st.markdown(metric_card(f"{acc*100:.2f}%", "Accuracy"), unsafe_allow_html=True)
+                with m2:
+                    st.markdown(metric_card(f"{prec*100:.2f}%", "Precision", "metric-value-green"),
+                                unsafe_allow_html=True)
+                with m3:
+                    st.markdown(metric_card(f"{rec*100:.2f}%", "Recall", "metric-value-orange"),
+                                unsafe_allow_html=True)
+                with m4:
+                    st.markdown(metric_card(f"{f1*100:.2f}%", "F1-Score", "metric-value-green"),
+                                unsafe_allow_html=True)
+
+                class_labels = [info["classes"].get(str(c), str(c))
+                                 for c in sorted(np.unique(y_test))]
+                col_cm, col_cr = st.columns([1, 2])
+                with col_cm:
+                    st.markdown("**Confusion Matrix**")
+                    cm = confusion_matrix(y_test, y_pred_all)
+                    st.pyplot(plot_cm(cm, class_labels), use_container_width=True)
+                with col_cr:
+                    st.markdown("**Per-Class Report**")
+                    report_dict = classification_report(
+                        y_test, y_pred_all, target_names=class_labels,
+                        output_dict=True, zero_division=0
+                    )
+                    rows = []
+                    for cls in class_labels:
+                        if cls in report_dict:
+                            r = report_dict[cls]
+                            rows.append({
+                                "Class": cls,
+                                "Precision": f"{r['precision']*100:.2f}%",
+                                "Recall": f"{r['recall']*100:.2f}%",
+                                "F1-Score": f"{r['f1-score']*100:.2f}%",
+                                "Support": int(r["support"]),
+                            })
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+        # --- TAB 2: UPLOAD CSV ---
+        with tab2:
+            st.markdown(f"""
+            Upload a CSV file containing one or more ECG time-series samples.
+            Each **row** should be one sample with exactly **{series_len} comma-separated values**
+            representing the amplitude at each time step (z-normalized).
+            """)
+
+            sample_data = X_test[0, 0, :]
+            sample_df = pd.DataFrame([sample_data])
+            csv_bytes = sample_df.to_csv(index=False, header=False).encode()
+            st.download_button(
+                label=f"Download Example ECG CSV ({series_len} values)",
+                data=csv_bytes,
+                file_name=f"{selected}_example.csv",
+                mime="text/csv",
+            )
+
+            uploaded = st.file_uploader(
+                f"Upload ECG CSV ({series_len} columns per row)",
+                type=["csv"],
+                key="ecg_upload"
+            )
+
+            if uploaded is not None:
+                try:
+                    df_up = pd.read_csv(uploaded, header=None)
+                    if df_up.shape[1] != series_len:
+                        st.error(
+                            f"Incorrect number of columns. Expected {series_len}, got {df_up.shape[1]}. "
+                            f"Please download the example CSV above for the correct format."
+                        )
+                    else:
+                        X_up = df_up.values[:, np.newaxis, :]  # (n, 1, series_len)
+                        preds = clf.predict(X_up)
+                        probas = clf.predict_proba(X_up)
+                        classes_order = clf.classes_
+
+                        st.success(f"Classified {len(preds)} sample(s).", icon="✓")
+                        st.markdown("---")
+
+                        for i, (pred, proba_row) in enumerate(zip(preds, probas)):
+                            pred_name = info["classes"].get(str(pred), str(pred))
+                            pred_idx = list(classes_order).index(pred)
+                            confidence = proba_row[pred_idx]
+                            is_normal = str(pred) == info["normal_class"]
+
+                            with st.expander(f"Sample {i+1} — Prediction: **{pred_name}** ({confidence*100:.1f}% confidence)",
+                                             expanded=(i == 0)):
+                                col_w, col_r = st.columns([3, 2])
+                                with col_w:
+                                    color = "#68D391" if is_normal else "#FC8181"
+                                    st.pyplot(
+                                        plot_waveform(X_up[i, 0, :], pred_name, color,
+                                                      f"Sample {i+1}"),
+                                        use_container_width=True
+                                    )
+                                with col_r:
+                                    box_class = "prediction-box-normal" if is_normal else "prediction-box-abnormal"
+                                    label_class = "prediction-normal" if is_normal else "prediction-abnormal"
+                                    icon = "✓" if is_normal else "!"
+                                    st.markdown(f"""
+                                    <div class="{box_class}">
+                                        <div style="font-size:2rem">{icon}</div>
+                                        <div class="prediction-label {label_class}">{pred_name}</div>
+                                        <div style="color:#A0AEC0; font-size:0.85rem">Predicted Class</div>
+                                    </div>""", unsafe_allow_html=True)
+                                    st.markdown("")
+                                    st.markdown("**Confidence**")
+                                    st.progress(float(confidence))
+                                    st.markdown(
+                                        f"<div style='text-align:center;font-size:1.4rem;font-weight:700;color:#4C9BE8'>{confidence*100:.1f}%</div>",
+                                        unsafe_allow_html=True
+                                    )
+
+                except Exception as e:
+                    st.error(f"Error processing file: {e}")
